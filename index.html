@@ -1,0 +1,836 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Endless Runner 3D</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #171326;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  overflow: hidden;
+}
+
+h1 {
+  font-size: 23px;
+  margin: 12px 0 5px;
+  color: #f5b5ff;
+}
+
+#anzeige {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  font-size: 15px;
+  margin: 8px;
+}
+
+#spiel {
+  width: 100%;
+  height: min(68vh, 620px);
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#startFenster {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: #171326cc;
+  z-index: 5;
+  padding: 20px;
+}
+
+#startFenster h2 {
+  color: #ffc3fa;
+  font-size: 30px;
+}
+
+button {
+  border: 0;
+  border-radius: 18px;
+  padding: 14px 25px;
+  font-size: 18px;
+  background: #e99bea;
+  color: #29152f;
+  font-weight: bold;
+}
+
+#rekordReset {
+  margin-top: 10px;
+  padding: 10px 18px;
+  font-size: 14px;
+  background: #ffe2a8;
+}
+
+#hinweis {
+  font-size: 13px;
+  color: #e8d9f4;
+  margin-top: 12px;
+}
+</style>
+</head>
+<body>
+
+<h1>✨ Endless Runner 3D ✨</h1>
+
+<div id="anzeige">
+  <span>Punkte: <b id="punkte">0</b></span>
+  <span>Rekord: <b id="rekord">0</b></span>
+  <span>Tempo: <b id="tempo">1</b></span>
+</div>
+
+<div id="spiel">
+  <div id="startFenster">
+    <h2>🏃‍♀️ Ready?</h2>
+    <p>Weiche den Hindernissen aus!</p>
+    <button id="startKnopf">Spielen</button>
+    <button id="rekordReset">🏆 Highscore zurücksetzen</button>
+    <p id="hinweis">
+      ← → Spur wechseln<br>
+      ↑ Springen · ↓ Sliden
+    </p>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const bereich = document.getElementById("spiel");
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9ac9ed);
+scene.fog = new THREE.Fog(0x9ac9ed, 25, 95);
+
+const camera = new THREE.PerspectiveCamera(
+  65,
+  bereich.clientWidth / bereich.clientHeight,
+  0.1,
+  150
+);
+
+camera.position.set(0, 5.2, 10);
+camera.lookAt(0, 1.2, -8);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(bereich.clientWidth, bereich.clientHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+bereich.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x777799, 2));
+
+const licht = new THREE.DirectionalLight(0xffffff, 2.5);
+licht.position.set(-5, 12, 5);
+licht.castShadow = true;
+scene.add(licht);
+
+function material(farbe, rau = 0.8) {
+  return new THREE.MeshStandardMaterial({
+    color: farbe,
+    roughness: rau
+  });
+}
+
+const rosa = material(0xe77acb);
+const lila = material(0x633b76);
+const haut = material(0xffd2bd);
+const schuhe = material(0x352a53);
+const strasseMat = material(0x38374c);
+
+// Boden
+const boden = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 130),
+  material(0x79a86c)
+);
+boden.rotation.x = -Math.PI / 2;
+boden.position.set(0, -0.12, -35);
+scene.add(boden);
+
+// Strasse
+const strasse = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 130),
+  strasseMat
+);
+strasse.rotation.x = -Math.PI / 2;
+strasse.position.set(0, -0.08, -35);
+scene.add(strasse);
+
+// Fahrbahnlinien
+const linien = [];
+
+for (let spur of [-1.6, 1.6]) {
+  for (let i = 0; i < 16; i++) {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.025, 2.2),
+      material(0xffffff)
+    );
+    m.position.set(spur, -0.045, -i * 7);
+    scene.add(m);
+    linien.push(m);
+  }
+}
+
+// Bäume
+const baeume = [];
+
+for (let i = 0; i < 24; i++) {
+  for (let seite of [-1, 1]) {
+    const baum = new THREE.Group();
+
+    const stamm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.18, 1.6, 8),
+      material(0x805238)
+    );
+    stamm.position.y = 0.8;
+    baum.add(stamm);
+
+    const krone = new THREE.Mesh(
+      new THREE.SphereGeometry(0.85, 10, 8),
+      material(i % 2 ? 0x398d61 : 0x4b9e69)
+    );
+    krone.position.y = 2;
+    baum.add(krone);
+
+    baum.position.set(
+      seite * (7 + Math.random() * 3),
+      0,
+      -i * 6
+    );
+
+    scene.add(baum);
+    baeume.push(baum);
+  }
+}
+
+// SPIELFIGUR
+
+const figur = new THREE.Group();
+figur.position.set(0, 0, 4);
+scene.add(figur);
+
+function kugel(parent, radius, farbe, position, scale = [1,1,1]) {
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 24, 18),
+    farbe
+  );
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function zylinder(parent, oben, unten, laenge, farbe, position) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(oben, unten, laenge, 12),
+    farbe
+  );
+  mesh.position.set(...position);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+// Oberkörper
+const oberkoerper = new THREE.Group();
+oberkoerper.position.set(0, 1.35, 0);
+figur.add(oberkoerper);
+
+kugel(
+  oberkoerper,
+  0.38,
+  rosa,
+  [0, 0, 0],
+  [0.85, 1.65, 0.55]
+);
+
+// Kopf
+const kopf = new THREE.Group();
+kopf.position.set(0, 0.72, 0);
+oberkoerper.add(kopf);
+
+zylinder(kopf, 0.16, 0.16, 0.25, haut, [0, 0.12, 0]);
+
+kugel(
+  kopf,
+  0.48,
+  haut,
+  [0, 0.48, 0]
+);
+
+// Halbrunde Haarkuppel
+const haarKuppel = new THREE.Mesh(
+  new THREE.SphereGeometry(
+    0.495,
+    32,
+    20,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI / 2
+  ),
+  lila
+);
+
+haarKuppel.position.set(0, 0.49, 0);
+haarKuppel.castShadow = true;
+kopf.add(haarKuppel);
+
+// Arme
+const arme = [];
+
+for (let seite of [-1, 1]) {
+  const arm = new THREE.Group();
+  arm.position.set(seite * 0.4, 0.4, 0);
+  oberkoerper.add(arm);
+
+  zylinder(arm, 0.095, 0.12, 0.62, rosa, [0, -0.3, 0]);
+  kugel(arm, 0.12, haut, [0, -0.65, 0]);
+
+  arme.push(arm);
+}
+
+// BEINE MIT GETRENNTEN, BEWEGLICHEN GELENKEN
+
+const beine = [];
+
+for (let seite of [-1, 1]) {
+  const bein = new THREE.Group();
+  bein.position.set(seite * 0.19, 0.85, 0);
+  figur.add(bein);
+
+  // Oberschenkel
+  const oberschenkel = new THREE.Group();
+  bein.add(oberschenkel);
+
+  zylinder(
+    oberschenkel,
+    0.105,
+    0.105,
+    0.42,
+    lila,
+    [0, -0.21, 0]
+  );
+
+  // Kniegelenk
+  const knie = new THREE.Group();
+  knie.position.set(0, -0.42, 0);
+  oberschenkel.add(knie);
+
+  kugel(knie, 0.105, lila, [0, 0, 0]);
+
+  // Unterschenkel als eigenes bewegliches Teil
+  const unterschenkel = new THREE.Group();
+  knie.add(unterschenkel);
+
+  zylinder(
+    unterschenkel,
+    0.09,
+    0.075,
+    0.42,
+    lila,
+    [0, -0.21, 0]
+  );
+
+  // Schuh
+  const schuh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.17, 16, 12),
+    schuhe
+  );
+  schuh.scale.set(1, 0.55, 1.5);
+  schuh.position.set(0, -0.43, 0.13);
+  unterschenkel.add(schuh);
+
+  beine.push({
+    bein,
+    oberschenkel,
+    knie,
+    unterschenkel
+  });
+}
+
+// HINDERNISSE
+
+const hindernisse = [];
+let spawnZeit = 0;
+
+function hindernisErstellen() {
+  const spur = [-3.2, 0, 3.2][
+    Math.floor(Math.random() * 3)
+  ];
+
+  const gruppe = new THREE.Group();
+  const istDuck = Math.random() < 0.5;
+
+  if (istDuck) {
+    const pfostenMat = material(0x3188e8);
+
+    const links = new THREE.Mesh(
+      new THREE.BoxGeometry(0.25, 2.5, 0.35),
+      pfostenMat
+    );
+    links.position.set(-0.8, 1.25, 0);
+
+    const rechts = links.clone();
+    rechts.position.x = 0.8;
+
+    const oben = new THREE.Mesh(
+      new THREE.BoxGeometry(1.85, 0.3, 0.4),
+      material(0x75c9ff)
+    );
+    oben.position.y = 2.5;
+
+    gruppe.add(links, rechts, oben);
+  } else {
+    const kiste = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.85, 0.8),
+      material(0xff914d)
+    );
+    kiste.position.y = 0.43;
+
+    const warnung = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.12, 0.12),
+      material(0xffe6a3)
+    );
+    warnung.position.set(0, 0.8, 0.42);
+
+    gruppe.add(kiste, warnung);
+  }
+
+  gruppe.position.set(spur, 0, -65);
+  gruppe.userData.istDuck = istDuck;
+
+  scene.add(gruppe);
+  hindernisse.push(gruppe);
+}
+
+// Münzen
+const muenzen = [];
+const muenzMat = new THREE.MeshStandardMaterial({
+  color: 0xffd43b,
+  metalness: 0.7,
+  roughness: 0.25
+});
+
+function muenzeErstellen() {
+  const muenze = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.09, 10, 20),
+    muenzMat
+  );
+
+  const spur = [-3.2, 0, 3.2][
+    Math.floor(Math.random() * 3)
+  ];
+
+  muenze.position.set(spur, 1.3, -65);
+  scene.add(muenze);
+  muenzen.push(muenze);
+}
+
+// SPIELWERTE
+
+let punkte = 0;
+let rekord = Number(localStorage.getItem("runnerRekord") || 0);
+let geschwindigkeit = 12;
+let spielZeit = 0;
+let laeuft = false;
+let aktuelleSpur = 1;
+
+let duck = false;
+let slideZeit = 0;
+let slideBlend = 0;
+
+let springHoehe = 0;
+let springGeschwindigkeit = 0;
+
+document.getElementById("rekord").textContent = rekord;
+
+function anzeigen() {
+  document.getElementById("punkte").textContent = punkte;
+  document.getElementById("rekord").textContent = rekord;
+  document.getElementById("tempo").textContent =
+    (geschwindigkeit / 12).toFixed(1) + "x";
+}
+
+// STEUERUNG
+
+function spurWechseln(richtung) {
+  if (!laeuft) return;
+
+  aktuelleSpur = Math.max(
+    0,
+    Math.min(2, aktuelleSpur + richtung)
+  );
+}
+
+function springen() {
+  if (!laeuft || springHoehe > 0 || duck) return;
+  springGeschwindigkeit = 8.5;
+}
+
+function ducken() {
+  if (!laeuft || springHoehe > 0 || duck) return;
+
+  duck = true;
+  slideZeit = 0.85;
+}
+
+// SLIDE-ANIMATION
+function slideAnimation(delta) {
+  if (duck) {
+    slideZeit -= delta;
+    slideBlend = Math.min(1, slideBlend + delta * 9);
+
+    if (slideZeit <= 0) {
+      duck = false;
+    }
+  } else {
+    slideBlend = Math.max(0, slideBlend - delta * 7);
+  }
+
+  const s = slideBlend;
+
+  oberkoerper.position.y = THREE.MathUtils.lerp(1.35, 0.85, s);
+  oberkoerper.rotation.x = THREE.MathUtils.lerp(0, -0.65, s);
+  kopf.rotation.x = THREE.MathUtils.lerp(0, 0.12, s);
+
+  arme[0].rotation.z = THREE.MathUtils.lerp(0, 0.85, s);
+  arme[1].rotation.z = THREE.MathUtils.lerp(0, -0.85, s);
+
+  arme[0].rotation.x = THREE.MathUtils.lerp(0, -0.25, s);
+  arme[1].rotation.x = THREE.MathUtils.lerp(0, -0.25, s);
+
+  // Ein Bein nach vorne, das andere angewinkelt
+  beine[0].oberschenkel.rotation.x =
+    THREE.MathUtils.lerp(0, 0.9, s);
+  beine[0].knie.rotation.x =
+    THREE.MathUtils.lerp(0, -0.15, s);
+
+  beine[1].oberschenkel.rotation.x =
+    THREE.MathUtils.lerp(0, -0.65, s);
+  beine[1].knie.rotation.x =
+    THREE.MathUtils.lerp(0, 1.2, s);
+
+  figur.position.z = THREE.MathUtils.lerp(4, 4.15, s);
+}
+
+// WISCHEN
+
+let touchStartX = 0;
+let touchStartY = 0;
+
+bereich.addEventListener("touchstart", e => {
+  const t = e.changedTouches[0];
+  touchStartX = t.clientX;
+  touchStartY = t.clientY;
+}, {passive:true});
+
+bereich.addEventListener("touchend", e => {
+  if (!laeuft) return;
+
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStartX;
+  const dy = t.clientY - touchStartY;
+
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
+
+  if (Math.abs(dx) > Math.abs(dy)) {
+    spurWechseln(dx > 0 ? 1 : -1);
+  } else {
+    if (dy < 0) springen();
+    else ducken();
+  }
+}, {passive:true});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft" || e.key === "a") spurWechseln(-1);
+  if (e.key === "ArrowRight" || e.key === "d") spurWechseln(1);
+  if (e.key === "ArrowUp" || e.key === " ") springen();
+  if (e.key === "ArrowDown" || e.key === "s") ducken();
+});
+
+// KOLLISION
+
+function kollisionPruefen(h) {
+  const spurAbstand = Math.abs(h.position.x - figur.position.x);
+  if (spurAbstand > 1.15) return false;
+
+  const zAbstand = Math.abs(h.position.z - figur.position.z);
+  if (zAbstand > 1.0) return false;
+
+  if (h.userData.istDuck) {
+    return slideBlend < 0.6;
+  }
+
+  return springHoehe < 0.95;
+}
+
+// ZURÜCKSETZEN
+
+function zuruecksetzen() {
+  punkte = 0;
+  spielZeit = 0;
+  geschwindigkeit = 12;
+  aktuelleSpur = 1;
+
+  springHoehe = 0;
+  springGeschwindigkeit = 0;
+
+  duck = false;
+  slideZeit = 0;
+  slideBlend = 0;
+
+  figur.position.set(0, 0, 4);
+  oberkoerper.position.set(0, 1.35, 0);
+  oberkoerper.rotation.set(0, 0, 0);
+  kopf.rotation.set(0, 0, 0);
+
+  for (const arm of arme) {
+    arm.rotation.set(0, 0, 0);
+  }
+
+  for (const b of beine) {
+    b.oberschenkel.rotation.set(0, 0, 0);
+    b.knie.rotation.set(0, 0, 0);
+  }
+
+  camera.position.set(0, 5.2, 10);
+  camera.lookAt(0, 1.2, -8);
+
+  for (const h of hindernisse) scene.remove(h);
+  for (const m of muenzen) scene.remove(m);
+
+  hindernisse.length = 0;
+  muenzen.length = 0;
+
+  spawnZeit = 0;
+  anzeigen();
+}
+
+// SPIELENDE
+
+function spielEnde() {
+  laeuft = false;
+
+  if (punkte > rekord) {
+    rekord = punkte;
+    localStorage.setItem("runnerRekord", rekord);
+  }
+
+  anzeigen();
+
+  document.querySelector("#startFenster h2").textContent =
+    "🏁 Spiel vorbei!";
+
+  document.querySelector("#startFenster p").textContent =
+    "Du hast " + punkte + " Punkte geschafft!";
+
+  document.getElementById("startKnopf").textContent =
+    "Nochmal spielen";
+
+  document.getElementById("startFenster").style.display = "flex";
+}
+
+function spielStarten() {
+  zuruecksetzen();
+  laeuft = true;
+  document.getElementById("startFenster").style.display = "none";
+}
+
+document.getElementById("startKnopf").addEventListener(
+  "click",
+  spielStarten
+);
+
+// NEUE FUNKTION: HIGHSCORE ZURÜCKSETZEN
+
+document.getElementById("rekordReset").addEventListener("click", () => {
+  rekord = 0;
+  localStorage.removeItem("runnerRekord");
+  anzeigen();
+});
+
+// SPIELSCHLEIFE
+
+function spielSchleife(zeit) {
+  requestAnimationFrame(spielSchleife);
+
+  if (!spielSchleife.letzterZeitpunkt) {
+    spielSchleife.letzterZeitpunkt = zeit;
+  }
+
+  const delta = Math.min(
+    (zeit - spielSchleife.letzterZeitpunkt) / 1000,
+    0.04
+  );
+
+  spielSchleife.letzterZeitpunkt = zeit;
+
+  if (laeuft) {
+    spielZeit += delta;
+
+    geschwindigkeit = Math.min(
+      38,
+      12 + spielZeit * 0.55
+    );
+
+    const zielX = [-3.2, 0, 3.2][aktuelleSpur];
+
+    figur.position.x +=
+      (zielX - figur.position.x) * Math.min(1, delta * 12);
+
+    const kameraZielX = figur.position.x * 0.65;
+
+    camera.position.x +=
+      (kameraZielX - camera.position.x) * Math.min(1, delta * 3);
+
+    camera.lookAt(kameraZielX, 1.2, -8);
+
+    slideAnimation(delta);
+
+    // Springen
+    if (!duck) {
+      springGeschwindigkeit -= 20 * delta;
+      springHoehe += springGeschwindigkeit * delta;
+
+      if (springHoehe < 0) {
+        springHoehe = 0;
+        springGeschwindigkeit = 0;
+      }
+    }
+
+    figur.position.y = springHoehe;
+
+    // NATÜRLICHE LAUFANIMATION MIT SICHTBARER KNIEBEUGUNG
+    if (slideBlend < 0.05 && springHoehe === 0) {
+      const phase = spielZeit * 13;
+
+      for (let i = 0; i < 2; i++) {
+        const winkel = phase + i * Math.PI;
+
+        // Oberschenkel schwingt vor und zurück
+        const schritt = Math.sin(winkel);
+
+        beine[i].oberschenkel.rotation.x =
+          schritt * 0.65;
+
+        // Unterschenkel beugt sich beim Zurückschwingen
+        const beugung = Math.max(0, Math.cos(winkel));
+
+        beine[i].knie.rotation.x =
+          beugung * 1.25;
+
+        // Arme schwingen entgegengesetzt
+        arme[i].rotation.x =
+          -schritt * 0.45;
+      }
+    }
+
+    // Springen: Beine anwinkeln
+    if (springHoehe > 0 && slideBlend < 0.05) {
+      for (let i = 0; i < 2; i++) {
+        beine[i].oberschenkel.rotation.x = 0.25;
+        beine[i].knie.rotation.x = 0.65;
+      }
+    }
+
+    // Linien bewegen
+    for (const linie of linien) {
+      linie.position.z += geschwindigkeit * delta;
+      if (linie.position.z > 8) linie.position.z -= 112;
+    }
+
+    // Bäume bewegen
+    for (const baum of baeume) {
+      baum.position.z += geschwindigkeit * delta;
+      if (baum.position.z > 10) baum.position.z -= 144;
+    }
+
+    // Hindernisse erscheinen
+    spawnZeit += delta;
+
+    if (spawnZeit > 1.2) {
+      hindernisErstellen();
+
+      if (Math.random() < 0.65) {
+        muenzeErstellen();
+      }
+
+      spawnZeit = 0;
+    }
+
+    // Hindernisse bewegen
+    for (let i = hindernisse.length - 1; i >= 0; i--) {
+      const h = hindernisse[i];
+      h.position.z += geschwindigkeit * delta;
+
+      if (kollisionPruefen(h)) {
+        spielEnde();
+        break;
+      }
+
+      if (h.position.z > 9) {
+        scene.remove(h);
+        hindernisse.splice(i, 1);
+        punkte += 10;
+      }
+    }
+
+    // Münzen bewegen
+    for (let i = muenzen.length - 1; i >= 0; i--) {
+      const m = muenzen[i];
+
+      m.position.z += geschwindigkeit * delta;
+      m.rotation.y += delta * 4;
+
+      if (
+        Math.abs(m.position.x - figur.position.x) < 1 &&
+        Math.abs(m.position.z - figur.position.z) < 1.2
+      ) {
+        punkte += 5;
+        scene.remove(m);
+        muenzen.splice(i, 1);
+        continue;
+      }
+
+      if (m.position.z > 9) {
+        scene.remove(m);
+        muenzen.splice(i, 1);
+      }
+    }
+
+    anzeigen();
+  }
+
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(spielSchleife);
+
+window.addEventListener("resize", () => {
+  camera.aspect = bereich.clientWidth / bereich.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(bereich.clientWidth, bereich.clientHeight);
+});
+</script>
+</body>
+</html>
